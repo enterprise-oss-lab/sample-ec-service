@@ -142,7 +142,6 @@ def main():
                 "inventory",
                 "order-service",
                 "flink-jobmanager",
-                "analytics-rest",
             ],
             check=True,
             timeout=900,

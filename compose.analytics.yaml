@@ -23,8 +23,8 @@ services:
     restart: "no"
 
   analytics-rest:
-    build: ./analytics/catalog
-    image: sample-ec-iceberg-rest:1.12.0
+    # Pin the official main build containing the JdbcCatalog ResultSet leak fix.
+    image: apache/iceberg-rest-fixture:latest@sha256:009f9f6897cc1e8fd6e8133c401c7a3e7c333c71293a621d06a71570ae989c29
     depends_on:
       analytics-object-storage-init:
         condition: service_completed_successfully
