@@ -53,6 +53,8 @@ services:
       start_period: 10s
 
   analytics-trino:
+    # Trino sizes its heap to 80% of this limit.
+    mem_limit: 2g
     image: trinodb/trino:483
     depends_on:
       analytics-rest:
@@ -61,6 +63,8 @@ services:
       - "127.0.0.1:${ANALYTICS_TRINO_PORT:-28080}:8080"
     volumes:
       - ./analytics/trino/catalog:/etc/trino/catalog:ro
+      - ./analytics/trino/access-control.properties:/etc/trino/access-control.properties:ro
+      - ./analytics/trino/trino-rules.json:/etc/trino/superset-rules.json:ro
     healthcheck:
       test: ["CMD-SHELL", "curl --fail --silent http://localhost:8080/v1/info >/dev/null"]
       interval: 5s
@@ -87,6 +91,99 @@ services:
         exit 1
     restart: "no"
 
+  flink-jobmanager:
+    build: ./analytics/flink
+    image: sample-ec-confirmed-sales:local
+    command: standalone-job --job-classname lab.ec.ConfirmedSales
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin # pragma: allowlist secret
+      RESTORE_CHECKPOINT: ${RESTORE_CHECKPOINT:-}
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        parallelism.default: 1
+        state.checkpoints.num-retained: 3
+        restart-strategy.type: fixed-delay
+        restart-strategy.fixed-delay.attempts: 10
+        restart-strategy.fixed-delay.delay: 5 s
+    ports:
+      - "127.0.0.1:28081:8081"
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      analytics-namespace-init:
+        condition: service_completed_successfully
+
+  flink-taskmanager:
+    image: sample-ec-confirmed-sales:local
+    command: taskmanager
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin # pragma: allowlist secret
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    depends_on:
+      - flink-jobmanager
+
+  superset-db:
+    image: postgres:17.10-alpine
+    environment:
+      POSTGRES_DB: superset
+      POSTGRES_USER: superset
+      POSTGRES_PASSWORD: ${SUPERSET_DB_PASSWORD:?set this value in .env using .env.example}
+    volumes:
+      - superset-metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superset -d superset"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  superset-init:
+    image: sample-ec-superset:5.0.0-local
+    build: ./analytics/superset
+    environment: &superset-environment
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?set this value in .env using .env.example}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?set this value in .env using .env.example}
+    depends_on:
+      superset-db:
+        condition: service_healthy
+      analytics-namespace-init:
+        condition: service_completed_successfully
+    command: ["/bin/sh", "-ec", "superset db upgrade && superset init && python /app/pythonpath/bootstrap.py"]
+    restart: "no"
+
+  superset:
+    image: sample-ec-superset:5.0.0-local
+    build: ./analytics/superset
+    environment: *superset-environment
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${SUPERSET_PORT:-18088}:8088"
+    command:
+      - gunicorn
+      - --bind=0.0.0.0:8088
+      - --workers=2
+      - --threads=4
+      - --timeout=120
+      - superset.app:create_app()
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
 volumes:
   analytics-catalog-data:
     name: sample-ec-analytics-catalog-data
+  flink-checkpoints:
+  superset-metadata:

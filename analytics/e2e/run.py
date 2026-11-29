@@ -1,4 +1,4 @@
-"""Order HTTP -> real reservation saga -> Outbox/CDC -> Flink -> Trino."""
+"""Order HTTP -> real reservation saga -> Outbox/CDC -> Flink -> Trino -> Superset."""
 
 import json
 import os
@@ -137,8 +137,32 @@ def db(statement: str) -> Any:
     )
 
 
+def verify_superset(orders: list[str]) -> None:
+    ids = ",".join(f"'{order}'" for order in orders)
+    expected = db(f"""SELECT json_build_object(
+        'orders', json_build_array({ids}),
+        'totals', (SELECT json_build_array(SUM(i.quantity::bigint*i.unit_price_at_order),
+            SUM(i.quantity), COUNT(DISTINCT i.order_id))
+            FROM order_items i WHERE i.order_id IN ({ids})),
+        'products', (SELECT json_agg(row_to_json(t)) FROM (
+            SELECT inventory_id, SUM(quantity::bigint*unit_price_at_order) AS amount,
+                SUM(quantity) AS quantity, COUNT(DISTINCT order_id) AS orders
+            FROM order_items WHERE order_id IN ({ids}) GROUP BY inventory_id) t))""")
+    result = compose(
+        "exec",
+        "-T",
+        "superset",
+        "python",
+        "-",
+        json.dumps(expected),
+        input=Path(__file__).with_name("verify_superset_sales.py").read_text(),
+    )
+    print(result.stdout, end="", flush=True)
+
+
 def main() -> None:
     os.environ.pop("RESTORE_CHECKPOINT", None)
+    compose("config", "--quiet")
     try:
         compose("down", "-v", "--remove-orphans")
         subprocess.run(
@@ -148,6 +172,7 @@ def main() -> None:
                 "inventory",
                 "order-service",
                 "flink-jobmanager",
+                "superset",
             ],
             check=True,
             timeout=900,
@@ -160,6 +185,7 @@ def main() -> None:
             "order-outbox-init",
             "inventory",
             "order-service",
+            "superset",
         )
         job = wait_for(
             lambda: next(
@@ -208,6 +234,20 @@ def main() -> None:
                 ),
                 f"{group} assigned",
             )
+        wait_for(
+            lambda: (
+                compose(
+                    "exec",
+                    "-T",
+                    "superset",
+                    "curl",
+                    "-fsS",
+                    "http://localhost:8088/health",
+                ).stdout.strip()
+                == "OK"
+            ),
+            "Superset ready",
+        )
         orders = []
         # Repeated product across orders exercises SUM, two lines exercises expansion.
         for items in (
@@ -271,6 +311,7 @@ def main() -> None:
                 f"all lines for {order_id}",
                 timeout=max(1, 300 - (time.monotonic() - started)),
             )
+            verify_superset(orders)
             elapsed = time.monotonic() - started
             print(f"Gold matched all lines in {elapsed:.1f}s: {order_id}", flush=True)
         stock = compose(
@@ -362,9 +403,10 @@ def main() -> None:
         assert query(
             f"SELECT count(*) FROM iceberg.bronze.order_confirmed_events WHERE order_id IN ({ids})"
         ) == [[2]]
+        verify_superset(orders)
         assert http("flink-jobmanager", 8081, f"jobs/{job}")["state"] == "RUNNING"
         print(
-            "PASS: order/reservation/CDC, all order lines, daily sales, resend dedup",
+            "PASS: order/reservation/CDC, all order lines, daily sales, resend dedup, Superset KPIs/product filter/refresh",
             flush=True,
         )
     except Exception:
