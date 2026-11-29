@@ -3,18 +3,12 @@ on:
   pull_request:
     paths:
       - analytics/**
-      - compose*.yaml
-      - services/order/**
-      - services/inventory/**
       - infrastructure/debezium/**
       - .github/workflows/analytics-e2e.yaml
   push:
     branches: [main]
     paths:
       - analytics/**
-      - compose*.yaml
-      - services/order/**
-      - services/inventory/**
       - infrastructure/debezium/**
       - .github/workflows/analytics-e2e.yaml
 permissions:
