@@ -1,0 +1,13 @@
+{
+  "catalogs": [
+    {"user": "superset", "catalog": "iceberg", "allow": "read-only"},
+    {"user": "superset", "catalog": ".*", "allow": "none"},
+    {"catalog": ".*", "allow": "all"}
+  ],
+  "tables": [
+    {"user": "superset", "catalog": "iceberg", "schema": "gold", "privileges": ["SELECT"]},
+    {"user": "superset", "catalog": "iceberg", "schema": "information_schema", "privileges": ["SELECT"]},
+    {"user": "superset", "privileges": []},
+    {"privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"]}
+  ]
+}

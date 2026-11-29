@@ -162,10 +162,23 @@ make test-auth-e2e
 
 ## 任意のローカル分析基盤
 
-既存ECのRustFSを共有し、分析専用の`analytics` bucket、Iceberg REST catalog、Trinoを追加のCompose overlayとして起動できる。商品画像用の`products` bucketとは分離する。注文確定を Outbox → Debezium → Kafka → Flink → Iceberg → Trino へ連携する。
+既存ECのRustFSを共有し、分析専用の`analytics` bucket、Iceberg REST catalog、Trinoを追加のCompose overlayとして起動できる。商品画像用の`products` bucketとは分離する。Flink・Superset も `compose.analytics.yaml` にまとめて起動する。CDC の起動は [Outbox CDC](docs/outbox-cdc.md) を参照する。
+
+```bash
+# .env.example の SUPERSET_* を .env に設定してから起動
+docker compose -p sample-ec-service \
+  -f compose.yaml -f compose.analytics.yaml \
+  up -d --build flink-jobmanager flink-taskmanager superset
+docker compose -p sample-ec-service \
+  -f compose.yaml -f compose.analytics.yaml \
+  stop superset flink-taskmanager flink-jobmanager superset-db analytics-trino analytics-rest
+```
 
 注文作成から在庫予約・注文確定・Trino への反映、同一イベント再送時の非二重計上は
 `make test-analytics-e2e` で確認できる。[E2E の実行方法と売上集計 SQL](docs/analytics-e2e.md) を参照。
+同じ E2E で Superset の KPI・商品フィルター・追加注文の反映も照合する。詳細は [売上ダッシュボード](docs/sales-dashboard.md#注文-api-からの一連の実動作確認) を参照。
+
+停止後の再開は [Flink のチェックポイント復旧手順](docs/flink-confirmed-sales.md#再起動と復旧) に従う。
 
 Trino UI は <http://localhost:28080>、共有RustFS consoleは <http://localhost:9001>。構成判断、固定バージョン、healthcheck、永続化と削除手順は [`docs/analytics-architecture.md`](docs/analytics-architecture.md) を参照する。既存ECだけを起動する従来の `docker compose up -d` には影響しない。Trinoのホスト側ポートは `ANALYTICS_TRINO_PORT` で変更できる。
 
@@ -205,3 +218,9 @@ Grafana の Explore で確認できるもの:
 - **Loki (logs)**: 両サービスのログに `trace_id` が付与され、トレースからログへ相互ジャンプできる。
 
 > `grafana/otel-lgtm` はデモ用途のためデータは永続化されない (コンテナ再作成でリセット)。
+
+### 売上分析ダッシュボード（Superset）
+
+`.env.example` の `SUPERSET_*` を `.env` に設定し、`docker compose -p sample-ec-service -f compose.yaml -f compose.analytics.yaml up -d --build flink-jobmanager flink-taskmanager superset` で、Trino の Gold を探索する Superset を <http://localhost:18088> に起動できる。確定売上額・販売数量・重複なし注文数、日別推移・商品別ランキング、期間・商品フィルターを初期配置する。集計基準は JST。ローカルでは管理ユーザーへ自動ログインする。起動・探索・照合 SQL・永続化の手順は [売上分析ダッシュボード](docs/sales-dashboard.md) を参照する。
+
+過去の推移を表示するには、起動後に `python3 scripts/seed-demo-sales-history.py` を実行する。昨日まで180日分のダミー確定注文を業務DBに保存し、CDC/Flink経由でダッシュボードへ反映する。再実行しても同じ注文は増えない。

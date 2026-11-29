@@ -52,7 +52,7 @@ services:
         state.checkpoints.num-retained: 3
         taskmanager.numberOfTaskSlots: 2
     extends:
-      file: ../../compose.flink.yaml
+      file: ../../compose.analytics.yaml
       service: flink-jobmanager
     ports: !reset []
   flink-taskmanager:
@@ -62,8 +62,21 @@ services:
         taskmanager.memory.process.size: 1024m
         taskmanager.numberOfTaskSlots: 2
     extends:
-      file: ../../compose.flink.yaml
+      file: ../../compose.analytics.yaml
       service: flink-taskmanager
+  superset-db:
+    extends:
+      file: ../../compose.analytics.yaml
+      service: superset-db
+  superset-init:
+    extends:
+      file: ../../compose.analytics.yaml
+      service: superset-init
+  superset:
+    extends:
+      file: ../../compose.analytics.yaml
+      service: superset
+    ports: !reset []
   order-db:
     extends:
       file: ../../compose.yaml
@@ -136,3 +149,4 @@ volumes:
   flink-checkpoints:
   order-db-data:
   inventory_postgres_data:
+  superset-metadata:

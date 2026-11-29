@@ -1,15 +1,17 @@
-name: Analytics Phase 1 E2E
+name: Analytics E2E
 on:
   pull_request:
     paths:
       - analytics/**
       - infrastructure/debezium/**
+      - compose.analytics.yaml
       - .github/workflows/analytics-e2e.yaml
   push:
     branches: [main]
     paths:
       - analytics/**
       - infrastructure/debezium/**
+      - compose.analytics.yaml
       - .github/workflows/analytics-e2e.yaml
 permissions:
   contents: read
@@ -19,7 +21,5 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Validate isolated Compose
-        run: docker compose --env-file .env.example -f analytics/e2e/compose.yaml config --quiet
-      - name: Order to confirmed sales E2E
+      - name: Order to Superset sales E2E
         run: python3 analytics/e2e/run.py

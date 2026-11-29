@@ -10,14 +10,15 @@ Kafka の key は event_id だが、検証と重複排除では payload の even
 リポジトリルートで実行する（通常の EC / CDC と同じ Compose project）。
 
 ```sh
-docker compose -p sample-ec-service --env-file .env.example \
-  -f compose.yaml -f compose.analytics.yaml -f compose.flink.yaml \
-  up -d --build flink-jobmanager flink-taskmanager
+# .env.example の SUPERSET_* を .env に設定してから起動
+docker compose -p sample-ec-service \
+  -f compose.yaml -f compose.analytics.yaml \
+  up -d --build flink-jobmanager flink-taskmanager superset  # Flink・Superset・Trino をまとめて起動
 ```
 
 CDC 自体の起動は [Outbox CDC](outbox-cdc.md) を参照。
 Flink UI は http://localhost:28081 。Catalog、RustFS、Kafka は内部ネットワークを使う。
-資格情報は既存ローカル PoC と同じ固定値。外部環境への展開を想定しない。
+EC と共通の `.env` を使用する。ストレージの資格情報は既存ローカル PoC と同じ固定値。外部環境への展開を想定しない。
 
 ## データと整合性
 
@@ -40,18 +41,20 @@ UI または `GET /jobs/<job-id>/checkpoints` の `latest.completed.external_pat
 checkpoint は両サービスに共有する named volume に保持し、通常停止では削除しない。
 
 ```sh
-# 上記と同じ -p / --env-file / -f を使用
+# 共通 .env と統合 Compose を使ってチェックポイントから再開
 export RESTORE_CHECKPOINT=file:///opt/flink/checkpoints/<job-id>/chk-<number>
-docker compose -p sample-ec-service --env-file .env.example \
-  -f compose.yaml -f compose.analytics.yaml -f compose.flink.yaml \
-  up -d --force-recreate flink-jobmanager flink-taskmanager
+docker compose -p sample-ec-service --env-file .env \
+  -f compose.yaml -f compose.analytics.yaml \
+  up -d --force-recreate flink-jobmanager flink-taskmanager superset
 ```
 
 起動後、復元済み checkpoint と RUNNING 状態、次の checkpoint 成功を確認する。
-停止は同じ Compose 指定で `stop flink-jobmanager flink-taskmanager`。
+通常停止は `docker compose -p sample-ec-service -f compose.yaml -f compose.analytics.yaml stop superset flink-taskmanager flink-jobmanager superset-db analytics-trino analytics-rest`（分析サービス全体を停止）。
 復旧用 volume や Catalog / analytics bucket を片方だけ消してはいけない。
 
 ## 検証
+
+GitHub CI は `Analytics E2E` に統合する。Flink の Docker ビルド内の `mvn package` で単体テストを実行し、続いて注文から Superset までの一連の処理を検証する。
 
 ```sh
 mvn -B -f analytics/flink/pom.xml verify
