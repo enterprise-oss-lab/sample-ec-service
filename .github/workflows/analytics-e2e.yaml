@@ -2,7 +2,6 @@ name: Analytics E2E
 on:
   pull_request:
     paths:
-      - .env.example
       - analytics/**
       - infrastructure/debezium/**
       - compose.analytics.yaml
@@ -10,7 +9,6 @@ on:
   push:
     branches: [main]
     paths:
-      - .env.example
       - analytics/**
       - infrastructure/debezium/**
       - compose.analytics.yaml
