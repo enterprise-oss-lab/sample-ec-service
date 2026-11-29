@@ -4,8 +4,12 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any, TypeVar
+
+T = TypeVar("T")
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = [
@@ -20,7 +24,9 @@ COMPOSE = [
 ]
 
 
-def compose(*args, check=True, input=None):
+def compose(
+    *args: str, check: bool = True, input: str | None = None
+) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         [*COMPOSE, *args],
         text=True,
@@ -34,7 +40,7 @@ def compose(*args, check=True, input=None):
     return result
 
 
-def wait_for(check, description, timeout=300):
+def wait_for(check: Callable[[], T], description: str, timeout: float = 300) -> T:
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -48,7 +54,7 @@ def wait_for(check, description, timeout=300):
     raise AssertionError(f"Timeout: {description}; last result: {last}")
 
 
-def http(service, port, path, data=None):
+def http(service: str, port: int, path: str, data: Any = None) -> Any:
     args = ["curl", "-fsS", "--max-time", "10"]
     if data is not None:
         args += ["-H", "Content-Type: application/json", "--data", json.dumps(data)]
@@ -57,7 +63,7 @@ def http(service, port, path, data=None):
     )
 
 
-def order_http(path, data=None, host="localhost:8080"):
+def order_http(path: str, data: Any = None, host: str = "localhost:8080") -> Any:
     # Python is installed in the actual service image; curl is not.
     code = """
 import json, sys, urllib.request
@@ -81,9 +87,9 @@ with urllib.request.urlopen(req, timeout=10) as response:
     )
 
 
-def query(statement):
+def query(statement: str) -> list[list[Any]]:
     # Legacy Trino clients receive timestamps rounded to milliseconds.
-    def request(*args):
+    def request(*args: str) -> dict[str, Any]:
         return json.loads(
             compose(
                 "exec",
@@ -116,7 +122,7 @@ def query(statement):
         result = request(result["nextUri"])
 
 
-def db(statement):
+def db(statement: str) -> Any:
     return json.loads(
         compose(
             "exec",
@@ -131,7 +137,7 @@ def db(statement):
     )
 
 
-def main():
+def main() -> None:
     os.environ.pop("RESTORE_CHECKPOINT", None)
     try:
         compose("down", "-v", "--remove-orphans")
@@ -172,7 +178,7 @@ def main():
             "Inventory HTTP ready",
         )
 
-        def connector_ready():
+        def connector_ready() -> bool:
             status = http("kafka-connect", 8083, "connectors/order-outbox/status")
             return (
                 status["connector"]["state"] == "RUNNING"
@@ -245,7 +251,10 @@ def main():
                 for r in expected
             ]
 
-            def matches(order_id=order_id, expected_rows=expected_rows):
+            def matches(
+                order_id: str = order_id,
+                expected_rows: list[list[Any]] = expected_rows,
+            ) -> bool:
                 rows = query(f"""SELECT order_item_id, inventory_id, quantity,
                     unit_price_at_order, net_amount, confirmed_at
                     FROM iceberg.gold.fact_order_line WHERE order_id='{order_id}'
