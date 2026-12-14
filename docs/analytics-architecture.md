@@ -12,15 +12,18 @@ SQLite の接続数は標準の2を使い、`CATALOG_CLIENTS=1` の回避策は�
 内部 Catalog 名は旧サーバーが固定していた `rest_backend` を維持する。新版では `catalog.name` が有効になるため、これを変えると既存 JDBC メタデータが別 Catalog として扱われる。
 Flink 側の Iceberg クライアントは 1.8.1 のままとし、REST 接続の互換性は注文から Trino までの E2E で確認する。
 
-これはローカル PoC 専用である。固定資格情報、認証なしのREST/Trino UI、単一ノードSQLite、`iceberg-rest-fixture` は本番用途ではない。分析側が追加するホスト公開ポートは `28080` (Trino)と`18181` (catalog)で、localhostだけに公開する。RustFSは既存ECの`9000/9001`を共有する。
+これはローカル PoC 専用である。固定資格情報、認証なしのREST/Trino UI、単一ノードSQLite、`iceberg-rest-fixture` は本番用途ではない。分析側が追加するホスト公開ポートは `28080` (Trino)、`18181` (catalog)、`28081` (Flink)、`18088` (Superset)で、localhostだけに公開する。RustFSは既存ECの`9000/9001`を共有する。
+
+Flink・Superset のサービス定義も `compose.analytics.yaml` に統合する。秘密鍵・DB パスワードは EC と共通の Git 管理外 `.env` に保持する。`.env.example` にローカル用サンプル値を定義し、既存 `.env` には不足する `SUPERSET_*` を追加する。
 
 ## 運用特性
 
-- 目安はDockerに3 GiB以上（Trino 1–2 GiB、残りをcatalogと共有RustFS）を割り当てる。
+- Docker には分析スタック全体で 8 GiB 以上を目安に割り当てる。
+- 通常停止は `docker compose -p sample-ec-service -f compose.yaml -f compose.analytics.yaml stop superset flink-taskmanager flink-jobmanager superset-db analytics-trino analytics-rest`。共有 RustFS と named volume は残る。
 - 各常駐サービスにhealthcheckがあり、`analytics` bucket作成とcatalog volumeのUID 1000への権限設定は冪等なone-shot serviceで行う。
 - TrinoとFlinkで、REST Catalog URI、warehouse、ストレージendpoint、region、path-style設定および資格情報を一致させる。catalog DBとobject storageの片方だけを削除・復元してはいけない。
 
-`bronze`と`gold` namespaceは`analytics/trino/init.sql`を実行する`analytics-namespace-init`サービスが冪等に作成する。通常の初期化は`docker compose -p sample-ec-service --env-file .env.example -f compose.yaml -f compose.analytics.yaml up -d analytics-namespace-init`で実行できる。
+`bronze`と`gold` namespaceは`analytics/trino/init.sql`を実行する`analytics-namespace-init`サービスが冪等に作成する。通常の起動は `.env.example` の `SUPERSET_*` を `.env` に設定してから `docker compose -p sample-ec-service -f compose.yaml -f compose.analytics.yaml up -d --build flink-jobmanager flink-taskmanager superset`。Flink・Superset・Trino を一緒に起動する。Superset はローカル管理ユーザーに自動ログインする。個別の初期化や検証でも共通 `.env` と `compose.yaml` / `compose.analytics.yaml` を使用する。
 
 注文から分析明細までの確認は `make test-analytics-e2e` で行う。Trino catalogにはIceberg以外を定義せず、Order／Inventory PostgreSQLへは接続しない。
 
